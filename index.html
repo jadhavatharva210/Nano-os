@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nano OS</title>
+<style>
+  :root {
+    --accent: #4f8cff;
+    --accent-dark: #2f6be0;
+    --bg: #1a1d29;
+    --panel: rgba(28, 32, 48, 0.92);
+    --panel-border: rgba(255,255,255,0.08);
+    --text: #e8eaf0;
+    --text-dim: #9aa0b0;
+    --radius: 10px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+
+  /* ---------- Boot screen ---------- */
+  #boot {
+    position: fixed; inset: 0; z-index: 1000;
+    background: #0b0e18;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 18px; transition: opacity .5s ease;
+  }
+  #boot.hidden { opacity: 0; pointer-events: none; }
+  #boot .logo {
+    width: 72px; height: 72px; border-radius: 18px;
+    background: linear-gradient(135deg, #4f8cff, #7b5cff);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 34px; font-weight: 800; color: #fff;
+    box-shadow: 0 0 40px rgba(79,140,255,.45);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse { 50% { transform: scale(1.06); box-shadow: 0 0 60px rgba(79,140,255,.7); } }
+  #boot .bar { width: 220px; height: 5px; border-radius: 4px; background: #232842; overflow: hidden; }
+  #boot .bar i { display: block; width: 0%; height: 100%; background: var(--accent); transition: width .3s; }
+  #boot .label { color: #7d86a3; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; }
+
+  /* ---------- Desktop ---------- */
+  #desktop {
+    position: fixed; inset: 0;
+    background: linear-gradient(160deg, #12162b 0%, #1d2a55 45%, #263a75 75%, #123);
+    background-size: cover;
+    transition: background .6s ease;
+    user-select: none;
+  }
+  #icons { position: absolute; inset: 10px; display: flex; flex-direction: column; flex-wrap: wrap; align-content: flex-start; gap: 6px; }
+  .icon {
+    width: 92px; padding: 10px 4px; border-radius: 10px;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    cursor: pointer; color: #eef1f9;
+    text-shadow: 0 1px 3px rgba(0,0,0,.8);
+  }
+  .icon:hover, .icon.selected { background: rgba(255,255,255,.14); backdrop-filter: blur(2px); }
+  .icon .tile {
+    width: 46px; height: 46px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; color: #fff;
+    box-shadow: 0 4px 10px rgba(0,0,0,.35);
+  }
+  .icon .name { font-size: 12px; text-align: center; line-height: 1.2; word-break: break-word; }
+
+  /* ---------- Windows ---------- */
+  .win {
+    position: absolute; min-width: 260px; min-height: 120px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius);
+    box-shadow: 0 12px 40px rgba(0,0,0,.5);
+    display: flex; flex-direction: column;
+    backdrop-filter: blur(14px);
+    overflow: hidden;
+  }
+  .win.minimized { display: none; }
+  .win.maximized { border-radius: 0; }
+  .win .titlebar {
+    height: 38px; flex: 0 0 38px;
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 6px 0 12px;
+    cursor: grab;
+    background: rgba(255,255,255,.04);
+    border-bottom: 1px solid var(--panel-border);
+  }
+  .win .titlebar:active { cursor: grabbing; }
+  .win .titlebar .t-icon { font-size: 15px; }
+  .win .titlebar .t-text { flex: 1; font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .win .tb-btn {
+    width: 30px; height: 26px; border: none; border-radius: 6px;
+    background: transparent; color: var(--text-dim);
+    font-size: 13px; cursor: pointer; line-height: 1;
+  }
+  .win .tb-btn:hover { background: rgba(255,255,255,.12); color: var(--text); }
+  .win .tb-btn.close:hover { background: #e5534b; color: #fff; }
+  .win .body { flex: 1; overflow: auto; padding: 12px; color: var(--text); font-size: 14px; }
+
+  /* ---------- Apps ---------- */
+  .app-notepad textarea {
+    width: 100%; height: 100%; resize: none; border: none; outline: none;
+    background: #161a26; color: #e8eaf0; font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 13px; padding: 10px; border-radius: 6px; line-height: 1.5;
+  }
+  .app-calc { display: flex; flex-direction: column; gap: 10px; }
+  .calc-disp {
+    background: #10131d; border: 1px solid var(--panel-border); border-radius: 8px;
+    padding: 12px; text-align: right; font-size: 26px; font-weight: 600;
+    font-family: Consolas, monospace; overflow: hidden; white-space: nowrap; min-height: 48px;
+  }
+  .calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .calc-grid button {
+    padding: 13px 0; border: none; border-radius: 8px; background: #232838; color: var(--text);
+    font-size: 16px; cursor: pointer; transition: background .1s;
+  }
+  .calc-grid button:hover { background: #2e3550; }
+  .calc-grid button.op { background: #31426e; color: #bcd0ff; }
+  .calc-grid button.op:hover { background: #3b4f85; }
+  .calc-grid button.eq { background: var(--accent); color: #fff; }
+  .calc-grid button.eq:hover { background: var(--accent-dark); }
+
+  .app-term { background: #0c0f18; border-radius: 8px; padding: 10px; height: 100%; overflow-y: auto; }
+  .app-term .out { font-family: Consolas, monospace; font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+  .app-term .out .prompt { color: #4fd07d; }
+  .app-term .out .cmd { color: #e8eaf0; }
+  .app-term .out .err { color: #ff6b6b; }
+  .app-term .out .dim { color: #6b7390; }
+  .term-input-line { display: flex; align-items: center; font-family: Consolas, monospace; font-size: 13px; }
+  .term-input-line .prompt { color: #4fd07d; margin-right: 6px; }
+  .term-input-line input {
+    flex: 1; background: transparent; border: none; outline: none; color: #e8eaf0;
+    font-family: Consolas, monospace; font-size: 13px; caret-color: #4fd07d;
+  }
+
+  .app-files table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .app-files th, .app-files td { text-align: left; padding: 7px 10px; border-bottom: 1px solid rgba(255,255,255,.06); }
+  .app-files th { color: var(--text-dim); font-weight: 600; font-size: 12px; }
+  .app-files tr.f-row { cursor: pointer; }
+  .app-files tr.f-row:hover { background: rgba(255,255,255,.06); }
+
+  .app-settings .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+  .app-settings .row:last-child { border-bottom: none; }
+  .app-settings label { color: var(--text-dim); font-size: 13px; }
+  .app-settings input[type="color"] { width: 42px; height: 30px; border: none; border-radius: 6px; background: transparent; cursor: pointer; }
+  .wall-pick { display: flex; gap: 8px; }
+  .wall-pick button {
+    width: 46px; height: 32px; border-radius: 8px; border: 2px solid transparent; cursor: pointer;
+  }
+  .wall-pick button.active { border-color: #fff; }
+
+  .app-about { text-align: center; padding: 24px 16px; }
+  .app-about .big {
+    width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 16px;
+    background: linear-gradient(135deg, #4f8cff, #7b5cff);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 28px; font-weight: 800; color: #fff;
+  }
+  .app-about h2 { font-size: 20px; margin-bottom: 6px; }
+  .app-about p { color: var(--text-dim); font-size: 13px; line-height: 1.6; }
+
+  /* ---------- Taskbar ---------- */
+  #taskbar {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 46px;
+    background: var(--panel); border-top: 1px solid var(--panel-border);
+    display: flex; align-items: center; padding: 0 8px; gap: 4px;
+    backdrop-filter: blur(14px); z-index: 500;
+  }
+  #start-btn {
+    display: flex; align-items: center; gap: 8px;
+    height: 34px; padding: 0 12px; border: none; border-radius: 8px;
+    background: transparent; color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  #start-btn:hover { background: rgba(255,255,255,.1); }
+  #start-btn .logo-sm {
+    width: 22px; height: 22px; border-radius: 6px;
+    background: linear-gradient(135deg, #4f8cff, #7b5cff);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 800; color: #fff;
+  }
+  #tasklist { flex: 1; display: flex; gap: 4px; overflow-x: auto; padding: 0 6px; }
+  #tasklist::-webkit-scrollbar { height: 3px; }
+  #tasklist::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); border-radius: 3px; }
+  .task-item {
+    display: flex; align-items: center; gap: 7px;
+    height: 32px; padding: 0 10px; border: none; border-radius: 7px;
+    background: rgba(255,255,255,.05); color: var(--text); font-size: 12.5px; cursor: pointer;
+    white-space: nowrap; max-width: 180px;
+  }
+  .task-item:hover { background: rgba(255,255,255,.12); }
+  .task-item.active { background: rgba(79,140,255,.28); box-shadow: inset 0 -2px 0 var(--accent); }
+  #clock {
+    padding: 0 10px; font-size: 12.5px; color: var(--text);
+    text-align: center; line-height: 1.35; cursor: default;
+  }
+  #clock .date { color: var(--text-dim); font-size: 11px; }
+
+  /* ---------- Start menu ---------- */
+  #start-menu {
+    position: fixed; left: 8px; bottom: 52px; width: 300px; z-index: 600;
+    background: var(--panel); border: 1px solid var(--panel-border); border-radius: 14px;
+    padding: 10px; box-shadow: 0 16px 50px rgba(0,0,0,.55);
+    display: none; backdrop-filter: blur(16px);
+  }
+  #start-menu.open { display: block; animation: rise .15s ease; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  #start-menu .sm-head {
+    padding: 10px 12px 12px; font-size: 15px; font-weight: 700; color: var(--text);
+    border-bottom: 1px solid var(--panel-border); margin-bottom: 8px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  #start-menu .sm-head .logo-sm {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: linear-gradient(135deg, #4f8cff, #7b5cff);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 800; color: #fff;
+  }
+  #start-menu .sm-head small { font-weight: 400; color: var(--text-dim); font-size: 11px; display: block; margin-top: 2px; }
+  .sm-item {
+    display: flex; align-items: center; gap: 12px; width: 100%;
+    padding: 9px 12px; border: none; border-radius: 8px;
+    background: transparent; color: var(--text); font-size: 13.5px; cursor: pointer;
+  }
+  .sm-item:hover { background: rgba(79,140,255,.18); }
+  .sm-item .tile {
+    width: 30px; height: 30px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center; font-size: 15px; color: #fff;
+  }
+  .sm-item span:nth-child(2) { flex: 1; text-align: left; }
+  .sm-sep { height: 1px; background: var(--panel-border); margin: 6px 8px; }
+
+  /* ---------- Context menu ---------- */
+  #ctx-menu {
+    position: fixed; z-index: 800; min-width: 170px;
+    background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px;
+    padding: 5px; box-shadow: 0 10px 30px rgba(0,0,0,.5); display: none;
+  }
+  #ctx-menu button {
+    display: block; width: 100%; text-align: left; padding: 8px 12px;
+    border: none; background: transparent; color: var(--text); font-size: 13px; border-radius: 6px; cursor: pointer;
+  }
+  #ctx-menu button:hover { background: rgba(79,140,255,.18); }
+
+  #ctx-menu { backdrop-filter: blur(16px); }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); border-radius: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+</style>
+</head>
+<body>
+
+<!-- Boot screen -->
+<div id="boot">
+  <div class="logo">N</div>
+  <div class="bar"><i id="boot-bar"></i></div>
+  <div class="label">Nano OS</div>
+</div>
+
+<!-- Desktop -->
+<div id="desktop">
+  <div id="icons"></div>
+</div>
+
+<!-- Windows get appended here -->
+<div id="workspace"></div>
+
+<!-- Taskbar -->
+<div id="taskbar">
+  <button id="start-btn"><span class="logo-sm">N</span> Start</button>
+  <div id="tasklist"></div>
+  <div id="clock"><div id="clock-time">--:--:--</div><div class="date" id="clock-date"></div></div>
+</div>
+
+<!-- Start menu -->
+<div id="start-menu">
+  <div class="sm-head">
+    <span class="logo-sm">N</span>
+    <div>Nano OS<small>Your tiny desktop, in the browser</small></div>
+  </div>
+  <div id="sm-apps"></div>
+</div>
+
+<!-- Context menu -->
+<div id="ctx-menu"></div>
+
+<script>
+"use strict";
+
+/* ================= Apps registry ================= */
+const APPS = {
+  files:    { name: "Files",    icon: "🗂️", tile: "#f0a832", w: 520, h: 380, render: renderFiles },
+  notepad:  { name: "Notepad",  icon: "📝", tile: "#3f8fe8", w: 480, h: 360, render: renderNotepad },
+  calculator:{name: "Calculator", icon: "🧮", tile: "#2fbfa3", w: 300, h: 410, render: renderCalc },
+  terminal: { name: "Terminal", icon: "🖥️", tile: "#22252e", w: 560, h: 340, render: renderTerminal },
+  settings: { name: "Settings", icon: "⚙️", tile: "#7b5cff", w: 420, h: 380, render: renderSettings },
+  about:    { name: "About",    icon: "ℹ️", tile: "#4f8cff", w: 360, h: 300, render: renderAbout },
+};
+
+const WALLPAPERS = [
+  "linear-gradient(160deg, #12162b 0%, #1d2a55 45%, #263a75 75%, #112233)",
+  "linear-gradient(160deg, #1b1035 0%, #3d1e6d 50%, #6d2f8f 100%)",
+  "linear-gradient(160deg, #04202c 0%, #0a4d52 60%, #12877c 100%)",
+  "linear-gradient(160deg, #2a1218 0%, #6b1f2a 55%, #a0343c 100%)",
+  "linear-gradient(160deg, #101318 0%, #2b3240 60%, #4a5468 100%)",
+];
+
+/* ================= State ================= */
+const state = {
+  wins: [],            // { id, app, el, minimized, maximized, rect }
+  zTop: 10,
+  wallpaperIdx: 0,
+  files: [
+    { name: "hello.txt",   type: "txt",  size: "12 B",  content: "Hello from Nano OS! 👋\n\nThis little OS runs entirely in your browser.\nNothing to install, nothing to download." },
+    { name: "todo.md",     type: "md",   size: "84 B",  content: "# Todo\n\n- [ ] Build Nano OS\n- [x] Open it in Chrome\n- [ ] Make a sandwich" },
+    { name: "ideas.txt",   type: "txt",  size: "31 B",  content: "Ideas:\n- dark mode (already on!)\n- more apps\n- rocket ships" },
+  ],
+};
+
+const $ = sel => document.querySelector(sel);
+
+/* ================= Boot ================= */
+let bootPct = 0;
+const bootInt = setInterval(() => {
+  bootPct = Math.min(100, bootPct + 8 + Math.random() * 14);
+  $("#boot-bar").style.width = bootPct + "%";
+  if (bootPct >= 100) {
+    clearInterval(bootInt);
+    setTimeout(() => $("#boot").classList.add("hidden"), 250);
+  }
+}, 90);
+
+/* ================= Desktop icons ================= */
+function renderIcons() {
+  const box = $("#icons");
+  box.innerHTML = "";
+  Object.entries(APPS).forEach(([key, app]) => {
+    const div = document.createElement("div");
+    div.className = "icon";
+    div.innerHTML = `<div class="tile" style="background:${app.tile}">${app.icon}</div><div class="name">${app.name}</div>`;
+    div.addEventListener("dblclick", () => openApp(key));
+    div.addEventListener("click", () => {
+      document.querySelectorAll(".icon").forEach(i => i.classList.remove("selected"));
+      div.classList.add("selected");
+    });
+    box.appendChild(div);
+  });
+}
+
+/* ================= Window management ================= */
+function openApp(key) {
+  const app = APPS[key];
+  const existing = state.wins.find(w => w.app === key && !w.closed);
+  if (existing) { focusWin(existing); existing.el.classList.remove("minimized"); return; }
+
+  const id = "win-" + Date.now();
+  const win = document.createElement("div");
+  win.className = "win";
+  win.id = id;
+
+  // cascade windows
+  const offset = (state.wins.length * 28) % 140;
+  win.style.width = app.w + "px";
+  win.style.height = app.h + "px";
+  win.style.left = (60 + offset) + "px";
+  win.style.top = (50 + offset) + "px";
+
+  win.innerHTML = `
+    <div class="titlebar">
+      <span class="t-icon">${app.icon}</span>
+      <span class="t-text">${app.name}</span>
+      <button class="tb-btn" data-act="min">–</button>
+      <button class="tb-btn" data-act="max">▢</button>
+      <button class="tb-btn close" data-act="close">✕</button>
+    </div>
+    <div class="body">${app.render()}</div>`;
+
+  $("#workspace").appendChild(win);
+  const rec = { id, app: key, el: win, minimized: false, maximized: false };
+  state.wins.push(rec);
+  focusWin(rec);
+  setupWindow(rec);
+  renderTaskbar();
+}
+
+function focusWin(rec) {
+  rec.el.style.zIndex = ++state.zTop;
+  state.wins.forEach(w => w.el.classList.remove("focused"));
+  rec.el.classList.add("focused");
+  renderTaskbar();
+}
+
+function setupWindow(rec) {
+  const el = rec.el;
+  const tb = el.querySelector(".titlebar");
+
+  // buttons
+  tb.querySelectorAll(".tb-btn").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      const act = btn.dataset.act;
+      if (act === "close") closeWin(rec);
+      else if (act === "min") { rec.minimized = true; el.classList.add("minimized"); renderTaskbar(); }
+      else if (act === "max") toggleMax(rec);
+    });
+  });
+
+  // drag
+  tb.addEventListener("mousedown", e => {
+    if (e.target.closest(".tb-btn")) return;
+    if (rec.maximized) return;
+    const rect = el.getBoundingClientRect();
+    const dx = e.clientX - rect.left, dy = e.clientY - rect.top;
+    const move = ev => {
+      el.style.left = Math.max(-rect.width + 80, Math.min(window.innerWidth - 80, ev.clientX - dx)) + "px";
+      el.style.top  = Math.max(0, Math.min(window.innerHeight - 40, ev.clientY - dy)) + "px";
+    };
+    const up = () => { document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); };
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", up);
+    focusWin(rec);
+  });
+  tb.addEventListener("dblclick", () => toggleMax(rec));
+  el.addEventListener("mousedown", () => focusWin(rec));
+}
+
+function toggleMax(rec) {
+  rec.maximized = !rec.maximized;
+  const el = rec.el;
+  if (rec.maximized) {
+    rec.rect = { w: el.style.width, h: el.style.height, l: el.style.left, t: el.style.top };
+    el.classList.add("maximized");
+    el.style.left = "0"; el.style.top = "0";
+    el.style.width = "100vw"; el.style.height = "calc(100vh - 46px)";
+  } else {
+    el.classList.remove("maximized");
+    el.style.width = rec.rect.w; el.style.height = rec.rect.h;
+    el.style.left = rec.rect.l; el.style.top = rec.rect.t;
+  }
+  focusWin(rec);
+}
+
+function closeWin(rec) {
+  rec.closed = true;
+  rec.el.remove();
+  state.wins = state.wins.filter(w => w !== rec);
+  renderTaskbar();
+}
+
+/* ================= Taskbar ================= */
+function renderTaskbar() {
+  const list = $("#tasklist");
+  list.innerHTML = "";
+  state.wins.forEach(w => {
+    if (w.closed) return;
+    const app = APPS[w.app];
+    const btn = document.createElement("button");
+    btn.className = "task-item" + (w.el.classList.contains("focused") ? " active" : "");
+    btn.innerHTML = `${app.icon} ${app.name}`;
+    btn.addEventListener("click", () => {
+      if (w.minimized) { w.el.classList.remove("minimized"); focusWin(w); }
+      else if (w.el.classList.contains("focused")) { w.minimized = true; w.el.classList.add("minimized"); renderTaskbar(); }
+      else focusWin(w);
+    });
+    list.appendChild(btn);
+  });
+}
+
+/* ================= Clock ================= */
+function tick() {
+  const now = new Date();
+  $("#clock-time").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  $("#clock-date").textContent = now.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+setInterval(tick, 1000);
+tick();
+
+/* ================= Start menu ================= */
+function renderStartMenu() {
+  const box = $("#sm-apps");
+  box.innerHTML = "";
+  Object.entries(APPS).forEach(([key, app], i) => {
+    if (i === 3) { const sep = document.createElement("div"); sep.className = "sm-sep"; box.appendChild(sep); }
+    const btn = document.createElement("button");
+    btn.className = "sm-item";
+    btn.innerHTML = `<span class="tile" style="background:${app.tile}">${app.icon}</span><span>${app.name}</span>`;
+    btn.addEventListener("click", () => { $("#start-menu").classList.remove("open"); openApp(key); });
+    box.appendChild(btn);
+  });
+}
+
+$("#start-btn").addEventListener("click", e => {
+  e.stopPropagation();
+  $("#start-menu").classList.toggle("open");
+});
+document.addEventListener("click", e => {
+  if (!e.target.closest("#start-menu") && !e.target.closest("#start-btn"))
+    $("#start-menu").classList.remove("open");
+});
+
+/* ================= Context menu ================= */
+$("#desktop").addEventListener("contextmenu", e => {
+  e.preventDefault();
+  const menu = $("#ctx-menu");
+  menu.style.display = "block";
+  menu.style.left = Math.min(e.clientX, innerWidth - 190) + "px";
+  menu.style.top  = Math.min(e.clientY, innerHeight - 130) + "px";
+  menu.innerHTML = `
+    <button data-act="wall-prev">🖼️ Previous wallpaper</button>
+    <button data-act="wall-next">🖼️ Next wallpaper</button>
+    <button data-act="about">ℹ️ About Nano OS</button>`;
+  menu.querySelectorAll("button").forEach(b => {
+    b.addEventListener("click", () => {
+      menu.style.display = "none";
+      const act = b.dataset.act;
+      if (act === "wall-prev") cycleWall(-1);
+      if (act === "wall-next") cycleWall(1);
+      if (act === "about") openApp("about");
+    });
+  });
+});
+document.addEventListener("click", () => $("#ctx-menu").style.display = "none");
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#ctx-menu").style.display = "none"; });
+
+function cycleWall(dir) {
+  state.wallpaperIdx = (state.wallpaperIdx + dir + WALLPAPERS.length) % WALLPAPERS.length;
+  $("#desktop").style.background = WALLPAPERS[state.wallpaperIdx];
+  document.querySelectorAll(".wall-pick button").forEach((b, i) =>
+    b.classList.toggle("active", i === state.wallpaperIdx));
+}
+
+/* ================= App: Files ================= */
+function renderFiles() {
+  const rows = state.files.map(f =>
+    `<tr class="f-row" data-name="${f.name}">
+       <td>${f.type === "txt" ? "📄" : "📋"} ${f.name}</td><td>${f.type}</td><td>${f.size}</td>
+     </tr>`).join("");
+  return `<div class="app-files">
+    <table><thead><tr><th>Name</th><th>Type</th><th>Size</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
+$("#workspace").addEventListener("click", e => {
+  const row = e.target.closest(".f-row");
+  if (!row) return;
+  const file = state.files.find(f => f.name === row.dataset.name);
+  if (file) openNotepadWith(file);
+});
+
+/* ================= App: Notepad ================= */
+function renderNotepad() {
+  return `<div class="app-notepad" style="height:100%">
+    <textarea placeholder="Start typing…">${escapeHtml("Welcome to Nano OS Notepad ✍️\n\nThis window is draggable — grab its title bar.\nDouble-click the title bar to maximize.")}</textarea>
+  </div>`;
+}
+function openNotepadWith(file) {
+  const existing = state.wins.find(w => w.app === "notepad" && w.openedFile === file.name && !w.closed);
+  if (existing) { existing.el.classList.remove("minimized"); focusWin(existing); return; }
+  openApp("notepad");
+  const win = state.wins[state.wins.length - 1];
+  win.openedFile = file.name;
+  const ta = win.el.querySelector("textarea");
+  if (ta) { ta.value = file.content; ta.focus(); }
+  win.el.querySelector(".t-text").textContent = "Notepad — " + file.name;
+}
+
+/* ================= App: Calculator ================= */
+function renderCalc() {
+  return `<div class="app-calc">
+    <div class="calc-disp" id="calc-disp">0</div>
+    <div class="calc-grid">
+      ${["C","⌫","%","÷","7","8","9","×","4","5","6","−","1","2","3","+","±","0",".","="]
+        .map(k => `<button class="${"÷×−+=".includes(k) ? "op" : ""}${k === "=" ? " eq" : ""}" data-k="${k}">${k}</button>`).join("")}
+    </div>
+  </div>`;
+}
+$("#workspace").addEventListener("click", e => {
+  const btn = e.target.closest("[data-k]");
+  if (!btn) return;
+  const disp = $("#calc-disp");
+  if (!disp) return;
+  calcPress(btn.dataset.k, disp);
+});
+let calcExpr = "", calcJustEq = false;
+function calcPress(k, disp) {
+  if (k === "C") { calcExpr = ""; disp.textContent = "0"; calcJustEq = false; return; }
+  if (k === "⌫") { calcExpr = calcExpr.slice(0, -1); disp.textContent = calcExpr || "0"; return; }
+  if (k === "±") { try { let v = eval(calcExpr || "0"); disp.textContent = (v * -1); calcExpr = String(v * -1); } catch {} return; }
+  if (k === "=") {
+    try {
+      const clean = calcExpr.replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-");
+      const v = Function('"use strict";return (' + clean + ')')();
+      disp.textContent = (Math.round(v * 1e10) / 1e10).toString();
+      calcExpr = String(v); calcJustEq = true;
+    } catch { disp.textContent = "Error"; calcExpr = ""; }
+    return;
+  }
+  if (calcJustEq && "0123456789".includes(k)) { calcExpr = ""; calcJustEq = false; }
+  if (k === "%") { calcExpr += "/100"; }
+  else if (k === "÷") calcExpr += "/";
+  else if (k === "×") calcExpr += "*";
+  else if (k === "−") calcExpr += "-";
+  else calcExpr += k;
+  disp.textContent = calcExpr.replace(/\*/g, "×").replace(/\//g, "÷");
+}
+
+/* ================= App: Terminal ================= */
+function renderTerminal() {
+  return `<div class="app-term" id="term-body">
+    <div class="out">
+      <span class="dim">Nano OS Terminal v1.0 — type <span style="color:#4fd07d">help</span> for commands</span>\n
+    </div>
+    <div class="term-input-line"><span class="prompt">nano@os:~$</span><input autocomplete="off" spellcheck="false"></div>
+  </div>`;
+}
+$("#workspace").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  const input = e.target.closest(".term-input-line input");
+  if (!input) return;
+  const line = input.value.trim();
+  input.value = "";
+  const out = input.closest(".app-term").querySelector(".out");
+  const p = document.createElement("div");
+  p.innerHTML = `<span class="prompt">nano@os:~$</span> <span class="cmd">${escapeHtml(line)}</span>`;
+  out.appendChild(p);
+  const res = runCmd(line);
+  if (res !== null) {
+    const d = document.createElement("div");
+    d.innerHTML = res;
+    out.appendChild(d);
+  }
+  out.scrollTop = out.scrollHeight;
+});
+const TERM_CMDS = {
+  help:    `<span class="dim">Commands: help, about, echo &lt;text&gt;, date, ls, wallpaper, clear, exit</span>`,
+  about:   `Nano OS — a tiny desktop that runs in your browser. Made with HTML/CSS/JS.`,
+  date:    new Date().toString(),
+  ls:      state.files.map(f => f.name).join("  ") || "(empty)",
+  clear:   null,
+  exit:    `<span class="dim">There is nowhere to go. You are home. 🏠</span>`,
+  wallpaper: `Current wallpaper: ${state.wallpaperIdx + 1} of ${WALLPAPERS.length} (right-click the desktop to change)`,
+};
+function runCmd(cmd) {
+  const [name, ...rest] = cmd.split(/\s+/);
+  const arg = rest.join(" ");
+  if (name === "echo") return escapeHtml(arg);
+  if (name === "clear") {
+    // clear output
+    state.wins.forEach(w => {
+      const out = w.el.querySelector(".app-term .out");
+      if (out) out.innerHTML = "";
+    });
+    return null;
+  }
+  if (name === "wallpaper" || name === "wall") {
+    const n = parseInt(arg, 10);
+    if (!isNaN(n) && n >= 1 && n <= WALLPAPERS.length) { while (state.wallpaperIdx !== n - 1) cycleWall(1); return `Wallpaper set to ${n}.`; }
+    return TERM_CMDS.wallpaper;
+  }
+  if (TERM_CMDS.hasOwnProperty(name)) return TERM_CMDS[name];
+  if (!cmd) return null;
+  return `<span class="err">command not found: ${escapeHtml(name)} (try 'help')</span>`;
+}
+
+/* ================= App: Settings ================= */
+function renderSettings() {
+  const picks = WALLPAPERS.map((w, i) =>
+    `<button style="background:${w}" data-w="${i}" class="${i === state.wallpaperIdx ? "active" : ""}"></button>`).join("");
+  return `<div class="app-settings">
+    <div class="row"><label>Wallpaper</label><div class="wall-pick">${picks}</div></div>
+    <div class="row"><label>Auto-hide taskbar</label><button class="tb-btn" data-act="auto-hide" style="background:rgba(255,255,255,.1);width:auto;padding:0 12px;height:28px">Toggle</button></div>
+    <div class="row"><label>OS version</label><span style="color:var(--text-dim);font-size:13px">Nano OS 1.0 (browser edition)</span></div>
+    <div class="row"><label>Kernel</label><span style="color:var(--text-dim);font-size:13px">JS v8 / HTML5 / CSS3</span></div>
+  </div>`;
+}
+$("#workspace").addEventListener("click", e => {
+  const wp = e.target.closest(".wall-pick button");
+  if (wp) {
+    const i = +wp.dataset.w;
+    while (state.wallpaperIdx !== i) cycleWall(state.wallpaperIdx < i ? 1 : -1);
+    return;
+  }
+  if (e.target.closest('[data-act="auto-hide"]')) {
+    const tb = $("#taskbar");
+    const hidden = tb.style.transform === "translateY(100%)";
+    tb.style.transition = "transform .25s";
+    tb.style.transform = hidden ? "" : "translateY(100%)";
+  }
+});
+
+/* ================= App: About ================= */
+function renderAbout() {
+  return `<div class="app-about">
+    <div class="big">N</div>
+    <h2>Nano OS</h2>
+    <p>Version 1.0 — Browser Edition<br>
+    A tiny desktop that lives in one HTML file.<br>
+    No installs. No servers. Just open <b>index.html</b> in Chrome.<br><br>
+    <span style="color:#7a84a8">Try: double-click the desktop icons, drag windows,<br>
+    right-click the desktop, and type <b>help</b> in the terminal.</span></p>
+  </div>`;
+}
+
+/* ================= Helpers ================= */
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/* ================= Init ================= */
+renderIcons();
+renderStartMenu();
+</script>
+</body>
+</html>
